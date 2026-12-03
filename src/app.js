@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
@@ -13,9 +14,17 @@ const events = require('./events');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function loadImages() { // 0.jpg, 1.jpg… dans web/img/avatars -> { id: '/img/avatars/0.jpg' }
+function loadImages() { // 0.jpg, 1.jpg… dans web/img/avatars -> { id: '/img/avatars/0.jpg?v=...' }
   const dir = path.join(cfg.STATIC_DIR, 'img', 'avatars'), out = {};
-  try { for (const f of fs.readdirSync(dir)) { const m = /^(\d+)\.(jpe?g|png|webp)$/i.exec(f); if (m) out[+m[1]] = `/img/avatars/${f}`; } } catch (_) { /* pas d'images */ }
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      const m = /^(\d+)\.(jpe?g|png|webp)$/i.exec(f);
+      if (m) {
+        const v = crypto.createHash('md5').update(fs.readFileSync(path.join(dir, f))).digest('hex').slice(0, 8);
+        out[+m[1]] = `/img/avatars/${f}?v=${v}`;
+      }
+    }
+  } catch (_) { /* pas d'images */ }
   return out;
 }
 let sentry = null;
