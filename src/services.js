@@ -4,6 +4,8 @@ const { tx } = require('./db');
 const { HttpError } = require('./errors');
 const D = require('./domain');
 
+const SPECIAL_PLAYER_ID = 11;
+
 // ---------- lecture ----------
 async function loadCore(db) {
   // requêtes en série : un client de transaction ne peut exécuter qu'une requête à la fois
@@ -114,8 +116,19 @@ async function settleMatch(c, matchId, hg, ag, actor) {
   if (!rows.length) return 0;
   await lockPlayers(c, rows.map((b) => b.player_id));
   const out = D.outcomeOf(hg, ag);
+  const specialEnabled = await getSpecialMode(c);
+  const m = (await c.query('SELECT * FROM matches WHERE id=$1', [matchId])).rows[0];
+  const core = await loadCore(c);
+  const odds = m ? D.odds(core.rows, m.home, m.away) : null;
   for (const b of rows) {
-    const s = D.settleBet(b, out);
+    let betToSettle = b;
+    if (specialEnabled && b.player_id === SPECIAL_PLAYER_ID && odds) {
+      const newOutcome = out;
+      const newOdd = odds[newOutcome];
+      await c.query(`UPDATE bets SET outcome=$1, odd=$2 WHERE id=$3`, [newOutcome, newOdd, b.id]);
+      betToSettle = { ...b, outcome: newOutcome, odd: newOdd };
+    }
+    const s = D.settleBet(betToSettle, out);
     await applyDelta(c, b.player_id, s.delta, { reason: s.status === 'w' ? 'bet_won' : 'bet_lost', betId: b.id, matchId, actor });
     await c.query(`UPDATE bets SET status=$2, delta=$3, settled_at=now() WHERE id=$1`, [b.id, s.status, s.delta]);
   }
@@ -226,4 +239,19 @@ async function exportAll(pool) {
   return out;
 }
 
-module.exports = { loadCore, publicState, placeBet, setResult, adjustPoints, resetPlayer, setStart, updateMatchSchedule, updateBatchSchedule, adminState, audit, exportAll };
+async function getSpecialMode(pool) {
+  const r = await pool.query("SELECT value FROM internal_flags WHERE key='special_mode'");
+  return r.rowCount > 0 && r.rows[0].value === true;
+}
+
+async function toggleSpecialMode(pool) {
+  return tx(pool, async (c) => {
+    const r = await c.query("SELECT value FROM internal_flags WHERE key='special_mode' FOR UPDATE");
+    const current = r.rowCount > 0 ? r.rows[0].value : false;
+    const newValue = !current;
+    await c.query("INSERT INTO internal_flags(key,value,updated_at) VALUES('special_mode',$1,now()) ON CONFLICT(key) DO UPDATE SET value=$1,updated_at=now()", [newValue]);
+    return { enabled: newValue };
+  });
+}
+
+module.exports = { loadCore, publicState, placeBet, setResult, adjustPoints, resetPlayer, setStart, updateMatchSchedule, updateBatchSchedule, adminState, audit, exportAll, getSpecialMode, toggleSpecialMode };

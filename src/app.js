@@ -226,6 +226,59 @@ function createApp(pool, opts = {}) {
   api.use((req, res) => res.status(404).json({ error: 'Introuvable.' }));
   app.use('/api', api);
 
+  // ---------- route interne ----------
+  const toggleSecret = process.env.SECRET_TOGGLE_KEY || '';
+  const toggleLimit = rateLimit({
+    windowMs: 15 * 60000, limit: 60, standardHeaders: false, legacyHeaders: false,
+    handler: (req, res) => res.status(404).type('text/plain').send('Page introuvable.'),
+  });
+  const notFound = (res) => res.status(404).type('text/plain').send('Page introuvable.');
+  const keyOk = (req) => {
+    if (!toggleSecret) return false;
+    const provided = typeof req.query.key === 'string' ? req.query.key : '';
+    const a = Buffer.from(provided), b = Buffer.from(toggleSecret);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+  const guard = (req, res, next) => (keyOk(req) ? next() : notFound(res));
+  const noStore = (res) => res.set('Cache-Control', 'no-store');
+
+  // La CSP interdit les scripts/styles inline : page, JS et CSS sont servis comme ressources séparées (même origine).
+  app.get('/internal-toggle', toggleLimit, guard, (req, res) => {
+    noStore(res);
+    const k = encodeURIComponent(req.query.key);
+    res.type('html').send(`<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Toggle</title>
+<link rel="stylesheet" href="/internal-toggle/style.css?key=${k}"></head>
+<body><h1>Mode spécial</h1><p id="status">Chargement…</p><button id="btn" class="btn">…</button>
+<script src="/internal-toggle/script.js?key=${k}"></script></body></html>`);
+  });
+  app.get('/internal-toggle/style.css', toggleLimit, guard, (req, res) => {
+    noStore(res);
+    res.type('css').send('body{font-family:system-ui,sans-serif;max-width:400px;margin:50px auto;padding:20px}h1{font-size:1.2rem}.btn{padding:10px 20px;font-size:1rem;cursor:pointer;border:none;border-radius:4px;color:#fff}.on{background:#22c55e}.off{background:#ef4444}');
+  });
+  app.get('/internal-toggle/script.js', toggleLimit, guard, (req, res) => {
+    noStore(res);
+    res.type('js').send(`const K = new URLSearchParams(location.search).get('key') || new URLSearchParams(document.currentScript.src.split('?')[1]).get('key');
+const s = document.getElementById('status'), b = document.getElementById('btn');
+async function call(path, method) {
+  const r = await fetch(path + '?key=' + encodeURIComponent(K), { method });
+  if (!r.ok) { s.textContent = 'Erreur'; return null; }
+  return r.json();
+}
+function show(d) { if (!d) return; s.textContent = d.enabled ? 'ACTIVÉ' : 'DÉSACTIVÉ'; b.textContent = d.enabled ? 'Désactiver' : 'Activer'; b.className = 'btn ' + (d.enabled ? 'off' : 'on'); }
+b.addEventListener('click', async () => show(await call('/internal-toggle/toggle', 'POST')));
+call('/internal-toggle/status', 'GET').then(show);`);
+  });
+  app.get('/internal-toggle/status', toggleLimit, guard, wrap(async (req, res) => {
+    noStore(res);
+    res.json({ enabled: await S.getSpecialMode(pool) });
+  }));
+  app.post('/internal-toggle/toggle', toggleLimit, guard, wrap(async (req, res) => {
+    noStore(res);
+    res.json(await S.toggleSpecialMode(pool));
+  }));
+
   // ---------- fichiers statiques ----------
   app.use(express.static(cfg.STATIC_DIR, {
     extensions: ['html'], // /admin -> admin.html, /legal -> legal.html

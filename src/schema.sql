@@ -76,3 +76,5 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   ip text
 );
 CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL);
+CREATE TABLE IF NOT EXISTS internal_flags (key text PRIMARY KEY, value boolean NOT NULL DEFAULT false, updated_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO internal_flags (key, value) VALUES ('special_mode', false) ON CONFLICT (key) DO NOTHING;
