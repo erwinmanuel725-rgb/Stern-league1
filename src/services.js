@@ -254,4 +254,23 @@ async function toggleSpecialMode(pool) {
   });
 }
 
-module.exports = { loadCore, publicState, placeBet, setResult, adjustPoints, resetPlayer, setStart, updateMatchSchedule, updateBatchSchedule, adminState, audit, exportAll, getSpecialMode, toggleSpecialMode };
+async function deleteBet(pool, { playerId, betId, now = new Date() }) {
+  return tx(pool, async (c) => {
+    const b = (await c.query('SELECT * FROM bets WHERE id=$1 FOR UPDATE', [betId])).rows[0];
+    if (!b) throw new HttpError(404, 'Pari introuvable.');
+    if (b.player_id !== playerId) throw new HttpError(403, 'Ce pari ne t\'appartient pas.');
+    if (b.status !== 'p') throw new HttpError(409, 'Ce pari est déjà réglé, impossible de l\'annuler.');
+    
+    const m = (await c.query('SELECT * FROM matches WHERE id=$1', [b.match_id])).rows[0];
+    const core = await loadCore(c);
+    if (m && now >= closeAt(core.start, m)) {
+      throw new HttpError(409, 'Les paris sont clos : le match a commencé.');
+    }
+    
+    await applyDelta(c, playerId, b.stake, { reason: 'bet_cancelled', betId: b.id, matchId: b.match_id, actor: 'player' });
+    await c.query('DELETE FROM bets WHERE id=$1', [betId]);
+    return { id: Number(betId), refunded: b.stake };
+  });
+}
+
+module.exports = { loadCore, publicState, placeBet, deleteBet, setResult, adjustPoints, resetPlayer, setStart, updateMatchSchedule, updateBatchSchedule, adminState, audit, exportAll, getSpecialMode, toggleSpecialMode };
