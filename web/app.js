@@ -226,8 +226,9 @@
       var m = st.matches.filter(function (z) { return z.id === b.m; })[0];
       var title = m ? esc(nameOf(m.h)) + ' vs ' + esc(nameOf(m.a)) : 'Match n°' + b.m;
       var c = !m ? '' : b.k === 0 ? nameOf(m.h) : b.k === 1 ? 'Match nul' : nameOf(m.a);
+      var deleteBtn = b.s === 'p' ? '<button type="button" class="btn r sm" data-act="deleteBet" data-bid="' + b.id + '">Annuler</button>' : '';
       return '<div class="card"><div class="m"><div><b>' + title + '</b><div class="mu">Pari : ' + esc(c) + ' · mise ' + b.st + ' pt(s) · cote ' + Number(b.odd).toFixed(2) + '</div></div><span class="tag ' + b.s + '">' +
-        (b.s === 'p' ? 'En cours' : b.s === 'w' ? 'Gagné +' + b.delta : 'Perdu −' + b.st) + '</span></div></div>';
+        (b.s === 'p' ? 'En cours' : b.s === 'w' ? 'Gagné +' + b.delta : 'Perdu −' + b.st) + '</span>' + deleteBtn + '</div></div>';
     }).join('');
   }
   var TABS = [['matchs', '⚔️ Matchs'], ['class', '🏆 Classement'], ['but', '🎯 Buteurs'], ['pts', '💰 Points'], ['paris', '🎟️ Mes paris']];
@@ -254,12 +255,20 @@
       delete pick[mid]; toast('Pari enregistré : ' + r.stake + ' pts à la cote ' + r.odd.toFixed(2) + ' ✅', 'good'); return load();
     }).catch(function (e) { toast(e.message, 'err'); if (e.status === 409) load(); });
   }
+  function deleteBet(betId) {
+    if (!st.me) return toast('Choisis d\'abord ton pseudo en haut de la page.', 'err');
+    if (!confirm('Veux-tu vraiment annuler ce pari ? Tu seras remboursé de ta mise.')) return;
+    api('DELETE', '/bets/' + betId).then(function (r) {
+      toast('Pari annulé. ' + r.refunded + ' pts remboursés ✅', 'good'); return load();
+    }).catch(function (e) { toast(e.message, 'err'); if (e.status === 409) load(); });
+  }
   document.addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-act]'); if (!b || b.disabled) return;
     var a = b.getAttribute('data-act');
     if (a === 'tab') { tab = b.getAttribute('data-t'); render(); }
     else if (a === 'pick') { pick[+b.getAttribute('data-m')] = +b.getAttribute('data-k'); render(); }
     else if (a === 'bet') place(+b.getAttribute('data-m'));
+    else if (a === 'deleteBet') deleteBet(+b.getAttribute('data-bid'));
     else if (a === 'reload') load();
     else if (a === 'release') {
       if (!confirmRelease) { confirmRelease = true; renderMe(); setTimeout(function () { confirmRelease = false; if (st) renderMe(); }, 5000); return; }
