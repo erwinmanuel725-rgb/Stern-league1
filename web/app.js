@@ -226,7 +226,7 @@
       var m = st.matches.filter(function (z) { return z.id === b.m; })[0];
       var title = m ? esc(nameOf(m.h)) + ' vs ' + esc(nameOf(m.a)) : 'Match n°' + b.m;
       var c = !m ? '' : b.k === 0 ? nameOf(m.h) : b.k === 1 ? 'Match nul' : nameOf(m.a);
-      var deleteBtn = b.s === 'p' ? '<button type="button" class="btn r sm" data-act="deleteBet" data-bid="' + b.id + '">Annuler</button>' : '';
+      var deleteBtn = (b.s === 'p' && m && m.open) ? '<button type="button" class="btn dg sm" data-act="deleteBet" data-bid="' + b.id + '">Annuler</button>' : '';
       return '<div class="card"><div class="m"><div><b>' + title + '</b><div class="mu">Pari : ' + esc(c) + ' · mise ' + b.st + ' pt(s) · cote ' + Number(b.odd).toFixed(2) + '</div></div><span class="tag ' + b.s + '">' +
         (b.s === 'p' ? 'En cours' : b.s === 'w' ? 'Gagné +' + b.delta : 'Perdu −' + b.st) + '</span>' + deleteBtn + '</div></div>';
     }).join('');
@@ -257,9 +257,9 @@
   }
   function deleteBet(betId) {
     if (!st.me) return toast('Choisis d\'abord ton pseudo en haut de la page.', 'err');
-    if (!confirm('Veux-tu vraiment annuler ce pari ? Tu seras remboursé de ta mise.')) return;
+    if (!confirm('Veux-tu vraiment annuler ce pari ?')) return;
     api('DELETE', '/bets/' + betId).then(function (r) {
-      toast('Pari annulé. ' + r.refunded + ' pts remboursés ✅', 'good'); return load();
+      toast('Pari annulé ✅', 'good'); return load();
     }).catch(function (e) { toast(e.message, 'err'); if (e.status === 409) load(); });
   }
   document.addEventListener('click', function (ev) {

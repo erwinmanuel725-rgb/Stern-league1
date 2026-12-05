@@ -256,20 +256,22 @@ async function toggleSpecialMode(pool) {
 
 async function deleteBet(pool, { playerId, betId, now = new Date() }) {
   return tx(pool, async (c) => {
+    // même ordre de verrous que placeBet / règlement : match -> joueur -> pari (évite les interblocages)
+    const ref = (await c.query('SELECT match_id FROM bets WHERE id=$1', [betId])).rows[0];
+    if (!ref) throw new HttpError(404, 'Pari introuvable.');
+    const m = (await c.query('SELECT * FROM matches WHERE id=$1 FOR SHARE', [ref.match_id])).rows[0];
+    await c.query('SELECT id FROM players WHERE id=$1 FOR UPDATE', [playerId]);
     const b = (await c.query('SELECT * FROM bets WHERE id=$1 FOR UPDATE', [betId])).rows[0];
     if (!b) throw new HttpError(404, 'Pari introuvable.');
-    if (b.player_id !== playerId) throw new HttpError(403, 'Ce pari ne t\'appartient pas.');
-    if (b.status !== 'p') throw new HttpError(409, 'Ce pari est déjà réglé, impossible de l\'annuler.');
-    
-    const m = (await c.query('SELECT * FROM matches WHERE id=$1', [b.match_id])).rows[0];
+    if (b.player_id !== playerId) throw new HttpError(404, 'Pari introuvable.'); // ne révèle pas l'existence du pari d'un autre
+    if (b.status !== 'p') throw new HttpError(409, "Ce pari est déjà réglé, impossible de l'annuler.");
+    if ((await c.query('SELECT 1 FROM results WHERE match_id=$1', [b.match_id])).rowCount) throw new HttpError(409, 'Ce match est déjà joué.');
     const core = await loadCore(c);
-    if (m && now >= closeAt(core.start, m)) {
-      throw new HttpError(409, 'Les paris sont clos : le match a commencé.');
-    }
-    
-    await applyDelta(c, playerId, b.stake, { reason: 'bet_cancelled', betId: b.id, matchId: b.match_id, actor: 'player' });
+    if (now >= closeAt(core.start, m)) throw new HttpError(409, 'Les paris sont clos : le match a commencé.');
+    // La mise n'est PAS débitée au moment du pari (seulement au règlement, si le pari est perdu) :
+    // il n'y a donc rien à rembourser. On supprime simplement le pari.
     await c.query('DELETE FROM bets WHERE id=$1', [betId]);
-    return { id: Number(betId), refunded: b.stake };
+    return { id: Number(betId) };
   });
 }
 

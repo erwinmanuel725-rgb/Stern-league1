@@ -151,8 +151,8 @@ function createApp(pool, opts = {}) {
   api.delete('/bets/:id', writeLimit, wrap(async (req, res) => {
     const me = await auth.playerFromRequest(pool, req);
     if (!me) throw new HttpError(401, 'Choisis d\'abord ton pseudo en haut de la page.');
-    const betId = parseInt(req.params.id, 10);
-    if (!Number.isInteger(betId)) throw new HttpError(400, 'Requête invalide.');
+    if (!/^\d{1,15}$/.test(req.params.id)) throw new HttpError(400, 'Requête invalide.');
+    const betId = Number(req.params.id);
     const out = await S.deleteBet(pool, { playerId: me.id, betId, now: opts.now ? opts.now() : new Date() });
     events.notify();
     res.json({ ok: true, ...out });
