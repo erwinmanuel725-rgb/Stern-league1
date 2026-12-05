@@ -23,6 +23,18 @@ describe('intégration Postgres', { skip: !url && 'TEST_DATABASE_URL non défini
   after(async () => { await pool.end(); });
   beforeEach(async () => { await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;'); await migrate(pool); });
 
+  it('annulation de pari : pas de crédit de points, interdit sur le pari d’un autre, refusé après le coup d’envoi', async () => {
+    const before = await bal(PER_SON);
+    const r = await bet(PER_SON, 1, 0, 100);
+    await assert.rejects(S.deleteBet(pool, { playerId: MANJIRO, betId: r.id, now: T0 }), (e) => code(e) === 404);
+    const out = await S.deleteBet(pool, { playerId: PER_SON, betId: r.id, now: T0 });
+    assert.equal(out.id, Number(r.id));
+    assert.equal(await bal(PER_SON), before);
+    assert.equal(await journalSum(PER_SON), before);
+    assert.equal((await pool.query('SELECT count(*)::int n FROM bets WHERE id=$1', [r.id])).rows[0].n, 0);
+    const r2 = await bet(PER_SON, 1, 0, 100);
+    await assert.rejects(S.deleteBet(pool, { playerId: PER_SON, betId: r2.id, now: new Date('2026-11-19T19:00:00Z') }), (e) => code(e) === 409);
+  });
   it('la cote vient du serveur ; une cote périmée est refusée', async () => {
     const core = await S.loadCore(pool);
     const expected = D.odds(core.rows, 11, 17)[0];
@@ -108,7 +120,7 @@ describe('intégration Postgres', { skip: !url && 'TEST_DATABASE_URL non défini
       assert.equal((await call('POST', '/api/me/claim', { playerId: 1 }, { Origin: 'https://evil.example' })).status, 403);
       const r = await fetch(base + '/api/state');
       assert.ok(r.headers.get('content-security-policy').includes("script-src 'self'"));
-      assert.equal(r.headers.get('x-frame-options'), 'DENY');
+      assert.ok(r.headers.get('content-security-policy').includes('frame-ancestors')); // X-Frame-Options désactivé volontairement : l'intégration est contrôlée par frame-ancestors
       assert.equal(r.headers.get('access-control-allow-origin'), null);
     });
     it('l’état public ne contient ni calendrier futur ni secrets', async () => {

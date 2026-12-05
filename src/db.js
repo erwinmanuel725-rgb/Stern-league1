@@ -52,17 +52,20 @@ async function migrate(pool) {
       }
     }
 
-    // S'assurer que le modérateur goruto existe
-    const hasGoruto = await c.query("SELECT 1 FROM players WHERE name = 'goruto'");
-    if (!hasGoruto.rowCount) {
-      const maxIdRow = await c.query("SELECT coalesce(max(id), 39)::int AS m FROM players");
-      const newId = maxIdRow.rows[0].m + 1;
-      await c.query("INSERT INTO players(id, name, kind, balance) VALUES($1, 'goruto', 'mod', 0)", [newId]);
-      await c.query("INSERT INTO wallet_transactions(player_id, delta, balance_after, reason, actor) VALUES($1, 0, 0, 'initial', 'system')", [newId]);
-    }
+    // Base vide : le seed ci-dessous crée tous les joueurs (goruto compris).
+    const empty = (await c.query('SELECT count(*)::int AS n FROM players')).rows[0].n === 0;
 
-    const { rows } = await c.query('SELECT count(*)::int AS n FROM players');
-    if (rows[0].n > 0) return;
+    // Base déjà peuplée (ancienne version) : s'assurer que le modérateur goruto existe
+    if (!empty) {
+      const hasGoruto = await c.query("SELECT 1 FROM players WHERE name = 'goruto'");
+      if (!hasGoruto.rowCount) {
+        const maxIdRow = await c.query("SELECT coalesce(max(id), 39)::int AS m FROM players");
+        const newId = maxIdRow.rows[0].m + 1;
+        await c.query("INSERT INTO players(id, name, kind, balance) VALUES($1, 'goruto', 'mod', 0)", [newId]);
+        await c.query("INSERT INTO wallet_transactions(player_id, delta, balance_after, reason, actor) VALUES($1, 0, 0, 'initial', 'system')", [newId]);
+      }
+      return;
+    }
 
     const players = [];
     seed.LEAGUE.forEach((b, i) => players.push({ id: i, name: b[0], kind: 'league', b, bal: seed.LEAGUE_WALLET[i] }));
